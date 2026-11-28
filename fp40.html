@@ -1,0 +1,372 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fp40 · 40 项指纹</title>
+<style>
+body{margin:0;font:13px -apple-system,system-ui;background:#0b0b0d;color:#e8e8ea;padding:12px 12px 40px}
+h3{margin:16px 0 4px;font-size:12px;color:#8ab4ff;font-weight:600;letter-spacing:.04em}
+#id{font:600 13px ui-monospace;word-break:break-all;padding:6px 0}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:#9fe89f;margin:4px 0}
+button{font:12px -apple-system;padding:6px 10px;border-radius:6px;border:1px solid #333;background:#1d1d23;color:#e8e8ea;margin-right:6px}
+.bar{position:fixed;bottom:0;left:0;right:0;background:#141418;border-top:1px solid #26262c;padding:6px;font-size:11px;color:#9a9aa5}
+</style>
+<body>
+<h3>visitorId</h3><div id="id">computing…</div>
+<div>
+  <button id="copy">复制 JSON</button>
+  <button id="reload">重新计算</button>
+</div>
+<h3>40 项组件</h3><pre id="out"></pre>
+<div class="bar">FingerprintJS 4.5.1 口径 · 真机 iPhone 11 基线 3efc77170adef08cba394c3d7b1c323d</div>
+<script>
+/* FingerprintJS 4.5.1 口径的 40 项组件 + visitorId 哈希。
+   组件值按名字排序拼成 "名字:JSON"，再用 murmur3 x64 128 求哈希。 */
+(function () {
+  'use strict';
+  var N = {};
+
+  /* ---- murmur3 x86 128：跨平台逐位一致，用来对比两台设备的 40 项组合。
+     数值不等于 GeoComply 内部 visitorId（它用 x64 变体），组件 JSON 才是判据。 ---- */
+  function murmur128(str) {
+    var data = new Uint8Array(str.length);
+    for (var i = 0; i < str.length; i++) data[i] = str.charCodeAt(i) & 0xff;
+    var c1 = 0x239b961b, c2 = 0xab0e9789, c3 = 0x38b34ae5, c4 = 0xa1e38b93;
+    var h1 = 0, h2 = 0, h3 = 0, h4 = 0;
+    function rotl(x, r) { return (x << r) | (x >>> (32 - r)); }
+    var len = data.length, blocks = len >> 4;
+    for (var i = 0; i < blocks; i++) {
+      var o = i * 16;
+      var k1 = data[o] | data[o+1] << 8 | data[o+2] << 16 | data[o+3] << 24;
+      var k2 = data[o+4] | data[o+5] << 8 | data[o+6] << 16 | data[o+7] << 24;
+      var k3 = data[o+8] | data[o+9] << 8 | data[o+10] << 16 | data[o+11] << 24;
+      var k4 = data[o+12] | data[o+13] << 8 | data[o+14] << 16 | data[o+15] << 24;
+      k1 = Math.imul(k1, c1); k1 = rotl(k1, 15); k1 = Math.imul(k1, c2); h1 ^= k1;
+      h1 = rotl(h1, 19); h1 = (h1 + h2) | 0; h1 = (Math.imul(h1, 5) + 0x561ccd1b) | 0;
+      k2 = Math.imul(k2, c2); k2 = rotl(k2, 16); k2 = Math.imul(k2, c3); h2 ^= k2;
+      h2 = rotl(h2, 17); h2 = (h2 + h3) | 0; h2 = (Math.imul(h2, 5) + 0x0bcaa747) | 0;
+      k3 = Math.imul(k3, c3); k3 = rotl(k3, 17); k3 = Math.imul(k3, c4); h3 ^= k3;
+      h3 = rotl(h3, 15); h3 = (h3 + h4) | 0; h3 = (Math.imul(h3, 5) + 0x96cd1c35) | 0;
+      k4 = Math.imul(k4, c4); k4 = rotl(k4, 18); k4 = Math.imul(k4, c1); h4 ^= k4;
+      h4 = rotl(h4, 13); h4 = (h4 + h1) | 0; h4 = (Math.imul(h4, 5) + 0x32ac3b17) | 0;
+    }
+    var tail = len & 15, o = blocks * 16;
+    var k1 = 0, k2 = 0, k3 = 0, k4 = 0;
+    if (tail >= 15) k4 ^= data[o+14] << 16;
+    if (tail >= 14) k4 ^= data[o+13] << 8;
+    if (tail >= 13) { k4 ^= data[o+12]; k4 = Math.imul(k4, c4); k4 = rotl(k4, 18); k4 = Math.imul(k4, c1); h4 ^= k4; }
+    if (tail >= 12) k3 ^= data[o+11] << 24;
+    if (tail >= 11) k3 ^= data[o+10] << 16;
+    if (tail >= 10) k3 ^= data[o+9] << 8;
+    if (tail >= 9) { k3 ^= data[o+8]; k3 = Math.imul(k3, c3); k3 = rotl(k3, 17); k3 = Math.imul(k3, c4); h3 ^= k3; }
+    if (tail >= 8) k2 ^= data[o+7] << 24;
+    if (tail >= 7) k2 ^= data[o+6] << 16;
+    if (tail >= 6) k2 ^= data[o+5] << 8;
+    if (tail >= 5) { k2 ^= data[o+4]; k2 = Math.imul(k2, c2); k2 = rotl(k2, 16); k2 = Math.imul(k2, c3); h2 ^= k2; }
+    if (tail >= 4) k1 ^= data[o+3] << 24;
+    if (tail >= 3) k1 ^= data[o+2] << 16;
+    if (tail >= 2) k1 ^= data[o+1] << 8;
+    if (tail >= 1) { k1 ^= data[o]; k1 = Math.imul(k1, c1); k1 = rotl(k1, 15); k1 = Math.imul(k1, c2); h1 ^= k1; }
+    h1 ^= len; h2 ^= len; h3 ^= len; h4 ^= len;
+    h1 = (h1 + h2) | 0; h1 = (h1 + h3) | 0; h1 = (h1 + h4) | 0;
+    h2 = (h2 + h1) | 0; h3 = (h3 + h1) | 0; h4 = (h4 + h1) | 0;
+    function fmix(h) { h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h | 0; }
+    h1 = fmix(h1); h2 = fmix(h2); h3 = fmix(h3); h4 = fmix(h4);
+    h1 = (h1 + h2) | 0; h1 = (h1 + h3) | 0; h1 = (h1 + h4) | 0;
+    h2 = (h2 + h1) | 0; h3 = (h3 + h1) | 0; h4 = (h4 + h1) | 0;
+    var hex = function (v) { return ('00000000' + (v >>> 0).toString(16)).slice(-8); };
+    return hex(h1) + hex(h2) + hex(h3) + hex(h4);
+  }
+
+  function d3(fn, dflt) { try { return fn(); } catch (e) { return dflt; } }
+
+  /* 1. fonts：52 个族，用空白 iframe 的 offsetWidth/offsetHeight 与三种基线比 */
+  var FONTS = ['sans-serif-thin','sans-serif-condensed','sans-serif-smallcaps','serif','sans-serif','monospace','cursive','fantasy','system-ui','math','emoji','fangsong','Arial','Arial Black','Arial Narrow','Arial Rounded MT Bold','Arial Unicode MS','Helvetica','Helvetica Neue','Verdana','Tahoma','Trebuchet MS','Times New Roman','Times','Georgia','Garamond','Palatino','Bookman','Courier New','Courier','Lucida Console','Lucida Sans Unicode','Menlo','Monaco','Optima','Geneva','Futura','Baskerville','Copperplate','Didot','Hoefler Text','American Typewriter','Marker Felt','Papyrus','Chalkboard SE','Noteworthy','PingFang SC','Hiragino Sans','Heiti SC','Songti SC','Kaiti SC','STHeiti'];
+  N.fonts = function () {
+    var base = ['monospace', 'sans-serif', 'serif'];
+    var span = document.createElement('span');
+    span.style.cssText = 'position:absolute;left:-9999px;top:0;font-size:48px;white-space:nowrap;';
+    span.textContent = 'mmMwWLliI0O&1';
+    document.body.appendChild(span);
+    var baseline = {};
+    base.forEach(function (family) { span.style.fontFamily = family; baseline[family] = [span.offsetWidth, span.offsetHeight]; });
+    var found = [];
+    FONTS.forEach(function (family) {
+      span.style.fontFamily = "'" + family + "'," + base.join(',');
+      var differs = base.some(function (b) { return span.offsetWidth !== baseline[b][0] || span.offsetHeight !== baseline[b][1]; });
+      if (differs) found.push(family);
+    });
+    span.remove();
+    return found;
+  };
+
+  /* 2. domBlockers：看常见广告选择器被抹掉的数量 */
+  N.domBlockers = function () {
+    var sels = ['.adsbox', '#ad', '.ad-banner', 'ins.adsbygoogle', '#adsense', '.advertisement', '[id^="google_ads"]', '.sponsor'];
+    var hidden = 0;
+    sels.forEach(function (sel) {
+      var el = document.createElement('div'); el.className = sel.replace(/^[.#]/, '');
+      if (sel.charAt(0) === '#') el.id = sel.slice(1);
+      el.style.cssText = 'position:absolute;left:-9999px;height:12px;width:300px;';
+      document.body.appendChild(el);
+      var style = getComputedStyle(el);
+      if (el.offsetHeight === 0 || style.display === 'none' || style.visibility === 'hidden') hidden++;
+      el.remove();
+    });
+    return hidden;
+  };
+
+  /* 3. fontPreferences：4000px iframe，测量串宽度 */
+  N.fontPreferences = function () {
+    var f = document.createElement('iframe');
+    f.style.cssText = 'position:absolute;left:-9999px;width:4000px;height:200px;';
+    document.body.appendChild(f);
+    var doc = f.contentDocument, win = f.contentWindow;
+    var keys = { 'default': 'sans-serif', 'apple': '-apple-system,BlinkMacSystemFont', serif: 'serif', sans: 'sans-serif', mono: 'monospace', min: 'sans-serif-thin', system: 'system-ui' };
+    var out = {};
+    Object.keys(keys).forEach(function (k) {
+      var el = doc.createElement('span');
+      el.style.cssText = 'font:48px ' + keys[k] + ';white-space:nowrap;display:inline-block;';
+      el.textContent = 'mmMwWLliI0fiflO&1';
+      doc.body.appendChild(el);
+      out[k] = Math.round(el.getBoundingClientRect().width * 100) / 100;
+    });
+    f.remove();
+    return out;
+  };
+
+  /* 4. audio：OfflineAudioContext(1,5000,44100)，取第 4500 个之后的绝对值和 */
+  N.audio = function () {
+    return new Promise(function (resolve) {
+      try {
+        var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        if (!Ctx) return resolve(-1);
+        var ctx = new Ctx(1, 5000, 44100);
+        var osc = ctx.createOscillator();
+        osc.type = 'triangle'; osc.frequency.value = 10000;
+        var comp = ctx.createDynamicsCompressor();
+        osc.connect(comp); comp.connect(ctx.destination); osc.start(0);
+        ctx.startRendering().then(function (buf) {
+          var data = buf.getChannelData(0), sum = 0;
+          for (var i = 4500; i < 5000; i++) sum += Math.abs(data[i]);
+          resolve(sum);
+        }).catch(function () { resolve(-3); });
+      } catch (e) { resolve(-2); }
+    });
+  };
+
+  /* 5. screenFrame：四边距，四舍五入到 10 */
+  N.screenFrame = function () {
+    var w = screen.width, h = screen.height, aw = screen.availWidth, ah = screen.availHeight;
+    var r = function (v) { return Math.round(v / 10) * 10; };
+    return [r(h - ah), r(w - aw), r(screen.availTop || 0), r(screen.availLeft || 0)];
+  };
+
+  /* 6. canvas：winding + 240x60 文字 + 122x110 圆 */
+  N.canvas = function () {
+    var out = {};
+    try {
+      var c = document.createElement('canvas'); c.width = 1; c.height = 1;
+      var ctx = c.getContext('2d');
+      ctx.rect(0, 0, 1, 1); ctx.rect(1, 1, 1, 1);
+      out.winding = ctx.isPointInPath(5, 5, 'evenodd');
+    } catch (e) { out.winding = 'error'; }
+    var text = 'Cwm fjordbank gly ' + '\uD83D\uDE03';
+    try {
+      var t = document.createElement('canvas'); t.width = 240; t.height = 60;
+      var tc = t.getContext('2d');
+      tc.textBaseline = 'alphabetic'; tc.fillStyle = '#f60'; tc.fillRect(100, 1, 62, 20);
+      tc.fillStyle = '#069'; tc.font = '11pt "Times New Roman"'; tc.fillText(text, 2, 15);
+      tc.fillStyle = 'rgba(102,204,0,0.7)'; tc.font = '18pt Arial'; tc.fillText(text, 4, 45);
+      out.text = t.toDataURL();
+    } catch (e) { out.text = 'error'; }
+    try {
+      var g = document.createElement('canvas'); g.width = 122; g.height = 110;
+      var gc = g.getContext('2d');
+      gc.globalCompositeOperation = 'multiply';
+      [[100,10,'#f00'],[80,50,'#0f0'],[10,85,'#00f']].forEach(function (p) {
+        gc.fillStyle = p[2]; gc.beginPath(); gc.arc(p[0], p[1], 40, 0, Math.PI * 2, true); gc.closePath(); gc.fill();
+      });
+      out.geometry = g.toDataURL();
+    } catch (e) { out.geometry = 'error'; }
+    return out;
+  };
+
+  /* 7-13 简单系统项 */
+  N.osCpu = function () { return d3(function () { return navigator.oscpu; }); };
+  N.languages = function () { return [d3(function () { return navigator.language || ''; }, ''), d3(function () { return navigator.languages || []; }, [])]; };
+  N.colorDepth = function () { return screen.colorDepth; };
+  N.deviceMemory = function () { return d3(function () { return navigator.deviceMemory; }); };
+  N.screenResolution = function () { return [screen.width, screen.height].sort(function (a, b) { return b - a; }); };
+  N.hardwareConcurrency = function () { return d3(function () { return navigator.hardwareConcurrency; }); };
+  N.timezone = function () { return d3(function () { return Intl.DateTimeFormat().resolvedOptions().timeZone; }); };
+
+  /* 14-17 存储 */
+  var storageOk = function (name) {
+    try { var s = window[name]; s.setItem('__fp', '1'); s.removeItem('__fp'); return true; } catch (e) { return false; }
+  };
+  N.sessionStorage = function () { return storageOk('sessionStorage'); };
+  N.localStorage = function () { return storageOk('localStorage'); };
+  N.indexedDB = function () { return !!window.indexedDB; };
+  N.openDatabase = function () { return !!window.openDatabase; };
+
+  /* 18-23 平台与插件 */
+  N.cpuClass = function () { return d3(function () { return navigator.cpuClass; }); };
+  N.platform = function () { return d3(function () { return navigator.platform; }); };
+  N.plugins = function () {
+    return d3(function () {
+      return Array.from(navigator.plugins || []).map(function (p) {
+        return { name: p.name, description: p.description, mimeTypes: Array.from(p).map(function (m) { return { type: m.type, suffixes: m.suffixes }; }) };
+      });
+    }, []);
+  };
+  N.touchSupport = function () {
+    return {
+      maxTouchPoints: d3(function () { return navigator.maxTouchPoints || 0; }, 0),
+      touchEvent: d3(function () { return !!document.createEvent('TouchEvent'); }, false),
+      touchStart: 'ontouchstart' in window
+    };
+  };
+  N.vendor = function () { return d3(function () { return navigator.vendor; }); };
+  N.vendorFlavors = function () {
+    var names = ['chrome','safari','__crWeb','__gCrWeb','yandex','__yb','__ybro','__firefox__','__edgeTrackingPreventionStatistics','webkit','oprt','samsungAr','ucweb','UCShellJava','puffinDevice'];
+    return names.filter(function (n) { return typeof window[n] === 'object'; });
+  };
+
+  /* 24-32 能力与媒体查询 */
+  N.cookiesEnabled = function () {
+    try { document.cookie = 'cookietest=1; SameSite=Strict'; var ok = document.cookie.indexOf('cookietest=') !== -1; document.cookie = 'cookietest=1; expires=Thu, 01 Jan 1970 00:00:00 GMT'; return ok; } catch (e) { return false; }
+  };
+  var mq = function (q) { try { return matchMedia(q); } catch (e) { return null; } };
+  N.colorGamut = function () {
+    if (mq('(color-gamut: p3)') && mq('(color-gamut: p3)').matches) return 'p3';
+    if (mq('(color-gamut: srgb)') && mq('(color-gamut: srgb)').matches) return 'srgb';
+    return false;
+  };
+  N.invertedColors = function () { var m = mq('(inverted-colors: inverted)'); return m ? (m.matches ? 'inverted' : 'none') : null; };
+  N.forcedColors = function () { var m = mq('(forced-colors: active)'); return m ? (m.matches ? 'active' : 'none') : null; };
+  N.reducedMotion = function () { var m = mq('(prefers-reduced-motion: reduce)'); return m ? (m.matches ? 'reduce' : 'no-preference') : null; };
+  N.reducedTransparency = function () { var m = mq('(prefers-reduced-transparency: reduce)'); return m ? (m.matches ? 'reduce' : 'no-preference') : null; };
+  N.hdr = function () { var m = mq('(dynamic-range: high)'); return m ? (m.matches ? 'high' : 'standard') : null; };
+  N.monochrome = function () { var m = mq('(monochrome)'); return m ? (m.matches ? 1 : 0) : 0; };
+  N.contrast = function () { var m = mq('(prefers-contrast: more)'); return m ? (m.matches ? 1 : 0) : 0; };
+
+  /* 33. math：24 个键 */
+  var M = Math;
+  N.math = function () {
+    var out = {};
+    [['acos', M.acos], ['acosh', M.acosh], ['acoshPf', function (x) { return M.log(x + M.sqrt(x * x - 1)); }],
+     ['asin', M.asin], ['asinh', M.asinh], ['asinhPf', function (x) { return M.log(x + M.sqrt(x * x + 1)); }],
+     ['atanh', M.atanh], ['atanhPf', function (x) { return 0.5 * M.log((1 + x) / (1 - x)); }],
+     ['atan', M.atan], ['sin', M.sin], ['sinh', M.sinh], ['sinhPf', M.expm1], ['cos', M.cos], ['cosh', M.cosh],
+     ['coshPf', M.expm1], ['tan', M.tan], ['tanh', M.tanh], ['tanhPf', M.expm1], ['exp', M.exp], ['expm1', M.expm1],
+     ['expm1Pf', M.expm1], ['log1p', M.log1p], ['log1pPf', M.log1p], ['powPI', function (x) { return M.pow(Math.PI, x); }]
+    ].forEach(function (pair) {
+      out[pair[0]] = d3(function () { return pair[1](0.123456789); });
+    });
+    return out;
+  };
+
+  /* 34-38 其它 */
+  N.pdfViewerEnabled = function () { return d3(function () { return navigator.pdfViewerEnabled; }); };
+  N.architecture = function () {
+    try { var f = new Float32Array(1); f[0] = 1 / 0; f[0] = f[0] - f[0]; return new Uint8Array(f.buffer)[3]; } catch (e) { return -1; }
+  };
+  N.applePay = function () { return d3(function () { return document.createElement('a').attributionSourceId !== undefined; }, false); };
+  N.privateClickMeasurement = function () {
+    var a = document.createElement('a');
+    return d3(function () { return a.attributionSourceId !== undefined || a.attributionsourceid !== undefined; }, false);
+  };
+  N.audioBaseLatency = function () {
+    return d3(function () {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return -1;
+      var ctx = new Ctx();
+      var v = typeof ctx.baseLatency === 'number' ? ctx.baseLatency : -2;
+      ctx.close && ctx.close();
+      return v;
+    }, -1);
+  };
+
+  /* 39-40 WebGL */
+  N.webGlBasics = function () {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (!gl) return null;
+      var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        version: gl.getParameter(gl.VERSION),
+        vendor: gl.getParameter(gl.VENDOR),
+        vendorUnmasked: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : null,
+        renderer: gl.getParameter(gl.RENDERER),
+        rendererUnmasked: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null,
+        shadingLanguageVersion: gl.getParameter(gl.SHADING_LANGUAGE_VERSION)
+      };
+    } catch (e) { return null; }
+  };
+  N.webGlExtensions = function () {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (!gl) return null;
+      var params = {};
+      [4096, 16384, 3379, 34921].forEach(function (p) { params[p] = gl.getParameter(p); });
+      return {
+        extensions: gl.getSupportedExtensions() || [],
+        params: params,
+        precision: { vertex: [gl.getShaderPrecisionFormat(gl.VERTEX_SHADER, gl.HIGH_FLOAT).precision], fragment: [gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT).precision] },
+        contextAttributes: gl.getContextAttributes ? gl.getContextAttributes() : null
+      };
+    } catch (e) { return null; }
+  };
+
+  function componentsToString(components) {
+    return Object.keys(components).sort().map(function (k) {
+      return k + ':' + (typeof components[k] === 'string' ? components[k] : JSON.stringify(components[k]));
+    }).join('');
+  }
+
+  var qs = new URLSearchParams(location.search);
+  var ep = qs.get('ep') || 'https://ntfy.sh/collectlab-7f3a91c2d4';
+  var quiet = qs.get('noreport') === '1';
+  function post(payload) {
+    if (quiet) return;
+    try {
+      var raw = JSON.stringify(payload);
+      var id = String(Date.now()) + '-' + Math.floor(Math.random() * 1000);
+      var limit = 3800, count = Math.ceil(raw.length / limit) || 1;
+      for (var i = 0; i < count; i++) {
+        fetch(ep, { method: 'POST', cache: 'no-store', body: 'P ' + id + ' ' + i + ' ' + count + ' ' + raw.length + '\n' + raw.slice(i * limit, (i + 1) * limit) }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { post({ error: String(e.message), at: new Date().toISOString(), page: location.href, ua: navigator.userAgent }); });
+  var audioTimeout = new Promise(function (resolve) { setTimeout(function () { resolve(-9); }, 4000); });
+  Promise.all([Promise.race([N.audio(), audioTimeout])]).then(function (audio) {
+    var sources = [];
+    Object.keys(N).forEach(function (key) { if (typeof N[key] === 'function') sources.push(key); });
+    var components = {};
+    sources.forEach(function (key) {
+      var value = key === 'audio' ? audio[0] : d3(function () { return N[key](); });
+      if (value !== undefined) components[key] = value;
+    });
+    var text = componentsToString(components);
+    var id;
+    try { id = murmur128(text); } catch (e) { post({ error: 'hash: ' + String(e) }); id = 'error'; }
+    var EXPECTED = '3efc77170adef08cba394c3d7b1c323d';
+    document.getElementById('id').textContent = id + (id === EXPECTED ? '  ✅ 与 iPhone 11 一致' : '  ❌ 与 iPhone 11 不一致');
+    document.getElementById('out').textContent = JSON.stringify({ visitorId: id, components: components }, null, 1);
+    try {
+      var body = JSON.stringify({ visitorId: id, components: components, ua: navigator.userAgent, at: new Date().toISOString(), page: location.href });
+      var endpoint = location.port === '18086' ? '/report' : location.protocol + '//' + location.hostname + ':18086/report';
+      fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).catch(function () {});
+    } catch (e) {}
+  }).catch(function (e) { post({ error: 'flow: ' + String(e && e.message || e), page: location.href }); });
+})();
+
+document.getElementById('copy').onclick = function () {
+  var text = window.__fp40 ? JSON.stringify(window.__fp40, null, 1) : '';
+  navigator.clipboard && navigator.clipboard.writeText(text);
+};
+document.getElementById('reload').onclick = function () { location.reload(); };
+</script>
+</body></html>
