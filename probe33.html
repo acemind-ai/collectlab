@@ -1,0 +1,113 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>probe33</title>
+<button id=go style="font-size:22px;padding:20px 40px;margin:20px">开始检测</button><pre id=out style="font:12px monospace;white-space:pre-wrap">等按钮…</pre>
+<script>
+var tag = new URLSearchParams(location.search).get('tag') || 'x';
+function now(){ return performance.now(); }
+var SINK='https://ntfy.sh/collectlab-7f3a91c2d4';
+function post(p){ var body=JSON.stringify(p); try{fetch(SINK,{method:'POST',body:body}).catch(()=>{});}catch(e){} }
+function pos(fix){ var c=fix.coords; return {lat:c.latitude, lon:c.longitude, acc:c.accuracy, alt:c.altitude, altAcc:c.altitudeAccuracy, heading:c.heading, speed:c.speed, ts:fix.timestamp, src:fix.source||null, ms:now()}; }
+
+// exact SDK T3q: 25 scans, enableHighAccuracy, timeout 10ms, maximumAge 0
+async function scan25(){
+  var n=25, d=[], stamps=[], timeouts=0, denied=0, other=0;
+  for (var i=0;i<n;i++){
+    var t0=now();
+    await new Promise(function(res){
+      var done=false;
+      var to=setTimeout(function(){ if(done)return; done=true; timeouts++; d.push(now()-t0); res(); }, 400); // safety 400ms
+      try{
+        navigator.geolocation.getCurrentPosition(function(p){
+          if(done)return; done=true; clearTimeout(to); d.push(now()-t0); stamps.push(p.timestamp);
+          res();
+        }, function(e){
+          if(done)return; done=true; clearTimeout(to); d.push(now()-t0);
+          if(e.code===1)denied++; else if(e.code===3)timeouts++; else other++;
+          res();
+        }, {enableHighAccuracy:true, maximumAge:0, timeout:10});
+      }catch(e){ if(done)return; done=true; clearTimeout(to); other++; res(); }
+    });
+  }
+  var same=0, prev=null;
+  stamps.forEach(function(s){ if(prev!==null && s===prev) same++; prev=s; });
+  var instant=d.filter(function(x){return x<10;}).length;
+  var spoofed = (instant/n > 0.8) && timeouts===0 && denied===0 && same===n-1;
+  return {n:n, durations:d.map(function(x){return Math.round(x*100)/100;}), instant:instant, timeouts:timeouts, denied:denied, other:other, stamps:stamps, sameTimestamp:same, spoofed:spoofed};
+}
+
+// relaxed fix for coordinate fields
+function oneFix(){
+  return new Promise(function(res){
+    var to=setTimeout(function(){res({error:'timeout-6s'})},6000);
+    navigator.geolocation.getCurrentPosition(function(p){clearTimeout(to);res(pos(p));},function(e){clearTimeout(to);res({error:e.code+':'+e.message})},{enableHighAccuracy:true,maximumAge:0,timeout:5000});
+  });
+}
+
+// watch: 8s, high accuracy, 1 Hz
+function watchSamples(){
+  return new Promise(function(res){
+    var out=[], id=null;
+    id=navigator.geolocation.watchPosition(function(p){out.push(pos(p)); if(out.length>=8){navigator.geolocation.clearWatch(id); res(out);} },function(e){out.push({error:e.code}); if(out.length>=3){navigator.geolocation.clearWatch(id); res(out);} },{enableHighAccuracy:true});
+    setTimeout(function(){ if(id!==null){try{navigator.geolocation.clearWatch(id);}catch(e){}} res(out); }, 12000);
+  });
+}
+
+// STUN via WebRTC, SDK style
+function stun(host){
+  return new Promise(function(res){
+    var t0=now(), cands=[], pc;
+    var to=setTimeout(function(){fin('timeout')},8000);
+    function fin(why){ if(pc){try{pc.close();}catch(e){}} clearTimeout(to); res({why:why,ms:Math.round(now()-t0),candidates:cands}); }
+    try{
+      pc=new RTCPeerConnection({iceServers:[{urls:'stun:'+host}]});
+      pc.onicecandidate=function(ev){
+        if(ev.candidate){ cands.push({c:ev.candidate.candidate, ms:Math.round(now()-t0)}); }
+        else fin('done');
+      };
+      pc.createDataChannel('x');
+      pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).catch(function(){fin('offer-error')});
+    }catch(e){fin('ctor-error')}
+  });
+}
+
+async function httpProbe(url){
+  var t0=now(), r={url:url};
+  try{ await fetch(url,{mode:'no-cors',cache:'no-store'}); r.ms=Math.round(now()-t0); r.ok=true; }
+  catch(e){ r.ms=Math.round(now()-t0); r.ok=false; r.err=String(e).slice(0,120); }
+  return r;
+}
+function wsProbe(url){
+  return new Promise(function(res){
+    var t0=now(), s, done=false;
+    var to=setTimeout(function(){ if(!done){done=true; try{s.close()}catch(e){}; res({url:url,ms:Math.round(now()-t0),state:'timeout'});} },10000);
+    try{ s=new WebSocket(url);
+      s.onopen=function(){ if(done)return; done=true; clearTimeout(to); res({url:url,ms:Math.round(now()-t0),state:'open'}); try{s.close()}catch(e){} };
+      s.onerror=function(){ if(done)return; done=true; clearTimeout(to); res({url:url,ms:Math.round(now()-t0),state:'error'}); };
+    }catch(e){ if(!done){done=true; clearTimeout(to); res({url:url,state:'ctor-error',err:String(e).slice(0,120)});} }
+  });
+}
+
+document.getElementById("go").onclick = async function(){
+  var env={ua:navigator.userAgent, platform:navigator.platform, vendor:navigator.vendor, maxTouchPoints:navigator.maxTouchPoints,
+    tz:(Intl.DateTimeFormat().resolvedOptions().timeZone), tzOffset:new Date().getTimezoneOffset(), languages:navigator.languages.slice(), language:navigator.language,
+    hc:navigator.hardwareConcurrency, dpr:window.devicePixelRatio,
+    screen:{w:screen.width,h:screen.height,aw:screen.availWidth,ah:screen.availHeight,top:screen.availTop,left:screen.availLeft,colorDepth:screen.colorDepth,pixelDepth:screen.pixelDepth,orientation:(screen.orientation?screen.orientation.type:null)},
+    inner:{w:innerWidth,h:innerHeight}, standalone:(navigator.standalone===undefined?null:navigator.standalone), displayMode:(matchMedia('(display-mode: standalone)').matches?'standalone':'browser'),
+    historyLength:history.length, referrer:document.referrer, webdriver:navigator.webdriver,
+    visibility:document.visibilityState, dnt:navigator.doNotTrack};
+  var perm=null;
+  try{ var st=await navigator.permissions.query({name:'geolocation'}); perm=st.state; }catch(e){ perm='query-failed'; }
+  var report={tag:tag, at:new Date().toISOString(), env:env, perm:perm, href:location.href};
+  document.getElementById('out').textContent=JSON.stringify(report,null,1);
+  report.fix=await oneFix();
+  report.scan=await scan25();
+  report.watch=await watchSamples();
+  report.stun_asia=await stun('stun.asia-southeast1.pingify.prod.geocomply.com:3478');
+  report.stun_us=await stun('stun.us-central1.pingify.prod.geocomply.com:3478');
+  report.stun_google=await stun('stun.l.google.com:19302');
+  report.http=[await httpProbe('https://us-central1.pingify.prod.geocomply.com/'), await httpProbe('https://asia-southeast1.pingify.prod.geocomply.com/')];
+  report.ws=await wsProbe('wss://us-central1.pingify.prod.geocomply.com/v2/ws');
+  document.getElementById('out').textContent=JSON.stringify(report,null,1);
+  post(report);
+};
+</script>
