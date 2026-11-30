@@ -960,6 +960,11 @@ function deviceProfile() {
     : matchMedia('(color-gamut: srgb)').matches ? 'srgb' : null;
   var profile = {
     screenWidth: screen.width, screenHeight: screen.height,
+    gamePixelRatio: (function () { return Math.min(2, window.devicePixelRatio || 1); })(),
+    gameCanvasCssWidth: (function () { return 1080 / Math.min(2, window.devicePixelRatio || 1); })(),
+    gameCanvasCssHeight: (function () { var pr = Math.min(2, window.devicePixelRatio || 1); return (1080 / pr) * screen.height / screen.width; })(),
+    gameScreenWidth: (function () { var pr = Math.min(2, window.devicePixelRatio || 1); return (1080 / pr) * pr; })(),
+    gameScreenHeight: (function () { var pr = Math.min(2, window.devicePixelRatio || 1); return (1080 / pr) * (screen.height / screen.width) * pr; })(),
     availWidth: screen.availWidth, availHeight: screen.availHeight,
     availTop: screen.availTop, availLeft: screen.availLeft,
     colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
@@ -1368,6 +1373,9 @@ function profileHtml(o){
   var sections=[
     ['屏幕', [
       ['屏幕', pair(o,'screenWidth','screenHeight')],
+      ['游戏画布(像素)', pair(o,'gameScreenWidth','gameScreenHeight')],
+      ['游戏画布(CSS)', pair(o,'gameCanvasCssWidth','gameCanvasCssHeight')],
+      ['游戏像素比', o.gamePixelRatio],
       ['可用', pair(o,'availWidth','availHeight')],
       ['窗口', pair(o,'innerWidth','innerHeight')],
       ['外框', pair(o,'outerWidth','outerHeight')],
